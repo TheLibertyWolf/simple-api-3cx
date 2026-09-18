@@ -133,7 +133,9 @@ URL de base : <code>https://&lt;fqdn-3cx&gt;/simple-api-3cx/v1</code>. Les requ�
 | <code>GET</code> | <code>/users</code> | Liste des postes, noms et profils actifs |
 | <code>GET</code> | <code>/users/{poste}</code> | Profil et connexion globale d’un poste |
 | <code>GET</code> | <code>/users/{poste}/queues</code> | Files dont le poste est membre et états de connexion |
+| <code>GET</code> | <code>/users/{poste}/outbound-caller-id</code> | Identifiant appelant sortant du poste |
 | <code>POST</code> | <code>/users/{poste}/status</code> | <code>{"status":"available"}</code> ; autres valeurs : <code>away</code>, <code>dnd</code>, <code>custom1</code>, <code>custom2</code> |
+| <code>POST</code> | <code>/users/{poste}/outbound-caller-id</code> | <code>{"caller_id":"0123456789"}</code> ; chiffres avec <code>+</code> initial facultatif |
 | <code>POST</code> | <code>/users/{poste}/queues/global</code> | <code>{"logged_in":true}</code> ou <code>false</code> ; agit sur **toutes** les files du poste |
 
 ### Files d’attente
@@ -176,6 +178,9 @@ Les URL d’action reçoivent un corps JSON en <code>POST</code> :
 POST https://<fqdn-3cx>/simple-api-3cx/v1/users/<poste>/status
      {"status":"available"}
 
+POST https://<fqdn-3cx>/simple-api-3cx/v1/users/<poste>/outbound-caller-id
+     {"caller_id":"0123456789"}
+
 POST https://<fqdn-3cx>/simple-api-3cx/v1/queues/<file>/agents/<poste>/login
      {"logged_in":false}
 ~~~
@@ -195,9 +200,10 @@ La commande affiche le secret une seule fois. Remplacer <code>&lt;nom&gt;:&lt;se
 ~~~text
 https://<fqdn-3cx>/simple-api-3cx/v1/automation?poste=<poste>&action=<statut>&auth=<nom>:<secret>
 https://<fqdn-3cx>/simple-api-3cx/v1/automation?poste=<poste>&file=<file>&action=<login|logout>&auth=<nom>:<secret>
+https://<fqdn-3cx>/simple-api-3cx/v1/automation?poste=<poste>&action=outbound-caller-id&value=<numero>&auth=<nom>:<secret>
 ~~~
 
-Les statuts acceptés sont <code>available</code> (disponible), <code>away</code> (absent), <code>dnd</code> (ne pas déranger), <code>custom1</code> et <code>custom2</code>. Pour une file, <code>login</code> connecte et <code>logout</code> déconnecte **cette file uniquement**. Le poste doit déjà être membre de la file. L’URL fonctionne dans un navigateur ou avec <code>curl 'URL'</code> depuis une IP autorisée. Ouvrir l’URL déclenche immédiatement l’action ; une prévisualisation automatique peut aussi la déclencher. Révoquer avec <code>sudo simple-api-3cx automation revoke mon-client</code>.
+Les statuts acceptés sont <code>available</code> (disponible), <code>away</code> (absent), <code>dnd</code> (ne pas déranger), <code>custom1</code> et <code>custom2</code>. Pour une file, <code>login</code> connecte et <code>logout</code> déconnecte **cette file uniquement**. Le poste doit déjà être membre de la file. L’action <code>outbound-caller-id</code> remplace l’identifiant appelant sortant du poste ; encoder un éventuel signe <code>+</code> sous la forme <code>%2B</code> dans l’URL. L’URL fonctionne dans un navigateur ou avec <code>curl 'URL'</code> depuis une IP autorisée. Ouvrir l’URL déclenche immédiatement l’action ; une prévisualisation automatique peut aussi la déclencher. Révoquer avec <code>sudo simple-api-3cx automation revoke mon-client</code>.
 
 ## Liens pour navigateur
 

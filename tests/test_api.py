@@ -115,6 +115,34 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual(payload["queue_logged_in"], False)
         change.assert_called_once_with("100", "800", False)
 
+    def test_outbound_caller_id_read_and_control(self):
+        config = api.load_config()
+        config["keys"]["controller"] = {"hash": api.digest("controller-secret"), "scopes": ["control"]}
+        api.save_config(config)
+        current = {"extension": "100", "name": "Test User", "outbound_caller_id": "0123456789"}
+        changed = {**current, "previous_caller_id": "0199999999"}
+        with mock.patch.object(api, "get_outbound_caller_id", return_value=current), \
+             mock.patch.object(api, "change_outbound_caller_id", return_value=changed) as change:
+            read_status, read_data = self.request(
+                "GET", "/simple-api-3cx/v1/users/100/outbound-caller-id",
+                headers={"Authorization": "Bearer " + self.token},
+            )
+            write_status, write_data = self.request(
+                "POST", "/simple-api-3cx/v1/users/100/outbound-caller-id",
+                json.dumps({"caller_id": "0123456789"}),
+                {"Authorization": "Bearer controller-secret", "Content-Type": "application/json"},
+            )
+        self.assertEqual((read_status, read_data["outbound_caller_id"]), (200, "0123456789"))
+        self.assertEqual((write_status, write_data["previous_caller_id"]), (200, "0199999999"))
+        change.assert_called_once_with("100", "0123456789")
+
+    def test_outbound_caller_id_validation(self):
+        for value in (None, "", "01 23 45", "+", "anonymous", "1" * 33):
+            with self.subTest(value=value), self.assertRaises(api.ApiError):
+                api.outbound_caller_id(value)
+        self.assertEqual(api.outbound_caller_id("0549461296"), "0549461296")
+        self.assertEqual(api.outbound_caller_id("+33549461296"), "+33549461296")
+
     def test_queue_browser_link_is_limited_to_its_action(self):
         config = api.load_config()
         config["links"] = {"off800": {"hash": api.digest("secret"),
@@ -149,6 +177,16 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual((on, on_data, off, off_data),
                          (200, {"poste": "14", "file": "81", "logged_in": True},
                           200, {"poste": "10", "file": "82", "logged_in": False}))
+
+    def test_automation_url_changes_outbound_caller_id(self):
+        config = api.load_config()
+        config["automation_keys"] = {"client": {"hash": api.digest("secret")}}
+        api.save_config(config)
+        with mock.patch.object(api.Handler, "change_outbound_caller_id",
+                               lambda self, poste, value: self.respond(200, {"poste": poste, "value": value})):
+            status, data = self.request(
+                "GET", "/simple-api-3cx/v1/automation?poste=12&action=outbound-caller-id&value=0549461296&auth=client:secret")
+        self.assertEqual((status, data), (200, {"poste": "12", "value": "0549461296"}))
 
     def test_automation_rejects_unauthorized_and_malformed_requests(self):
         config = api.load_config()

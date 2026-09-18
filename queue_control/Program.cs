@@ -4,7 +4,8 @@ using System.Text.Json;
 using TCX.Configuration;
 
 // The local 3CX configuration API is the supported writer for individual
-// QueueAgent.QueueStatus. No direct PBX database updates are made here.
+// QueueAgent.QueueStatus and Extension.OutboundCallerID. No direct PBX
+// database updates are made here.
 sealed class QuietLogger : PhoneSystem.ILog
 {
     public void Critical(string message, params object[] args) { }
@@ -38,11 +39,16 @@ static class Program
 
     static int Main(string[] args)
     {
-        if (args.Length != 4 || args[0] != "queue" ||
-            !args[1].All(char.IsAsciiDigit) || !args[2].All(char.IsAsciiDigit) ||
-            (args[3] != "read" && args[3] != "login" && args[3] != "logout"))
+        var queueCommand = args.Length == 4 && args[0] == "queue" &&
+            args[1].All(char.IsAsciiDigit) && args[2].All(char.IsAsciiDigit) &&
+            (args[3] == "read" || args[3] == "login" || args[3] == "logout");
+        var callerIdCommand = (args.Length == 3 || args.Length == 4) &&
+            args[0] == "callerid" && args[1].All(char.IsAsciiDigit) &&
+            (args[2] == "read" || (args[2] == "set" && args.Length == 4));
+        if (!queueCommand && !callerIdCommand)
         {
             Console.Error.WriteLine("Usage: queue <extension> <queue> read|login|logout");
+            Console.Error.WriteLine("       callerid <extension> read|set [number]");
             return 2;
         }
         AssemblyLoadContext.Default.Resolving += (_, name) =>
@@ -63,6 +69,20 @@ static class Program
             {
                 Console.Error.WriteLine("Poste inconnu");
                 return 3;
+            }
+            if (callerIdCommand)
+            {
+                var previous = extension.OutboundCallerID ?? "";
+                if (args[2] == "set" && previous != args[3])
+                {
+                    extension.OutboundCallerID = args[3];
+                    extension.Save();
+                }
+                Console.WriteLine(JsonSerializer.Serialize(new {
+                    extension = args[1], previous_caller_id = previous,
+                    outbound_caller_id = extension.OutboundCallerID ?? ""
+                }));
+                return 0;
             }
             var membership = extension.QueueMembership.FirstOrDefault(item => item.Queue.Number == args[2]);
             if (membership == null)

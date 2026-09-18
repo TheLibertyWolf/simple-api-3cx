@@ -119,6 +119,55 @@ def get_user(extension):
     return rows[0]
 
 
+def outbound_caller_id(value):
+    if not isinstance(value, str) or not re.fullmatch(r"\+?[0-9]{1,32}", value):
+        raise ApiError(400, "Identifiant appelant sortant invalide (chiffres, avec + initial facultatif)")
+    return value
+
+
+def get_outbound_caller_id(extension):
+    extension = number(extension)
+    result = query_json(f"""
+      select row_to_json(x) from (
+        select d.value as extension,
+          trim(concat_ws(' ',u.firstname,u.lastname)) as name,
+          coalesce(e.outcid,'') as outbound_caller_id
+        from extension e join dn d on d.iddn=e.fkiddn
+        left join users u on u.fkidextension=e.fkiddn
+        where d.value='{extension}'
+      ) x
+    """)
+    if not result:
+        raise ApiError(404, "Poste inconnu")
+    return result
+
+
+def change_outbound_caller_id(extension, value):
+    """Use 3CX's local configuration API, never a direct PBX database write."""
+    extension = number(extension)
+    value = outbound_caller_id(value)
+    before = get_outbound_caller_id(extension)
+    if before["outbound_caller_id"] == value:
+        return {**before, "previous_caller_id": value}
+    command = [
+        "/opt/simple-api-3cx/dotnet/dotnet",
+        "/opt/simple-api-3cx/queue_control/QueueControl.dll",
+        "callerid", extension, "set", value,
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=25)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ApiError(502, "Commande locale 3CX indisponible") from exc
+    if result.returncode:
+        raise ApiError(502, "3CX a refusé la modification de l'identifiant appelant sortant")
+    for _ in range(10):
+        current = get_outbound_caller_id(extension)
+        if current["outbound_caller_id"] == value:
+            return {**current, "previous_caller_id": before["outbound_caller_id"]}
+        time.sleep(0.2)
+    raise ApiError(502, "3CX n'a pas confirmé l'identifiant appelant sortant")
+
+
 def get_queues():
     return query_json("""
       select coalesce(json_agg(row_to_json(x) order by x.queue), '[]'::json) from (
@@ -483,15 +532,18 @@ class Handler(BaseHTTPRequestHandler):
                 "routes":[
                     "GET /users", "GET /users/{extension}",
                     "GET /users/{extension}/queues", "GET /queues",
+                    "GET /users/{extension}/outbound-caller-id",
                     "GET /queues/{queue}/agents",
                     "GET /queues/{queue}/stats?period=week|today",
                     "GET /queues/{queue}/stats?from=ISO8601&to=ISO8601",
                     "POST /users/{extension}/status {status: available|away|dnd|custom1|custom2}",
+                    "POST /users/{extension}/outbound-caller-id {caller_id: number}",
                     "POST /users/{extension}/queues/global {logged_in: true|false}",
                     "POST /queues/{queue}/agents/{extension}/login {logged_in: true|false}",
                     "GET /browser/queues/{queue}/agents/{extension}/login|logout?link=<permanent-link>",
                     "GET /automation?poste={extension}&action=available|away|dnd|custom1|custom2&auth={name}:{secret}",
                     "GET /automation?poste={extension}&file={queue}&action=login|logout&auth={name}:{secret}",
+                    "GET /automation?poste={extension}&action=outbound-caller-id&value={number}&auth={name}:{secret}",
                 ],
             })
         if not path.startswith(base):
@@ -502,11 +554,14 @@ class Handler(BaseHTTPRequestHandler):
             poste = number(one_param(params, "poste"))
             action = one_param(params, "action")
             file_number = one_param(params, "file", required=False)
+            value = one_param(params, "value", required=False)
             if action in PROFILE_CODES and file_number is None:
                 return self.change_status(poste, action, config)
             if action in ("login", "logout") and file_number is not None:
                 return self.change_queue_individual(poste, number(file_number), action == "login")
-            raise ApiError(400, "Action invalide : statut sans file, ou login/logout avec file")
+            if action == "outbound-caller-id" and file_number is None and value is not None:
+                return self.change_outbound_caller_id(poste, value)
+            raise ApiError(400, "Action ou paramètres invalides")
         scope = "control" if self.command=="POST" or route.startswith("/browser/") else "read"
         identity = authorize(self,config,scope,params)
         if identity[0]=="ticket":
@@ -527,6 +582,9 @@ class Handler(BaseHTTPRequestHandler):
             if match:
                 get_user(match.group(1))
                 return self.respond(200,{"extension":match.group(1),"queues":get_memberships(match.group(1))})
+            match = re.fullmatch(r"/users/([0-9]+)/outbound-caller-id",route)
+            if match:
+                return self.respond(200,get_outbound_caller_id(match.group(1)))
             match = re.fullmatch(r"/users/([0-9]+)",route)
             if match:
                 return self.respond(200,get_user(match.group(1)))
@@ -549,6 +607,9 @@ class Handler(BaseHTTPRequestHandler):
             if match:
                 status = self.body().get("status")
                 return self.change_status(match.group(1),status,config)
+            match = re.fullmatch(r"/users/([0-9]+)/outbound-caller-id",route)
+            if match:
+                return self.change_outbound_caller_id(match.group(1),self.body().get("caller_id"))
             match = re.fullmatch(r"/users/([0-9]+)/queues/global",route)
             if match:
                 logged_in = self.body().get("logged_in")
@@ -589,6 +650,11 @@ class Handler(BaseHTTPRequestHandler):
             "queue_logged_in":selected["queue_logged_in"],
             "global_logged_in":selected["global_logged_in"],
             "effective_logged_in":selected["effective_logged_in"]})
+
+    def change_outbound_caller_id(self,extension,value):
+        with WRITE_LOCK:
+            result = change_outbound_caller_id(extension,value)
+        return self.respond(200,result)
 
     def do_GET(self):
         self.dispatch()

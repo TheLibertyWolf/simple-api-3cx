@@ -38,9 +38,9 @@ install -m 644 "$SCRIPT_DIR/simple_api_3cx.py" /opt/simple-api-3cx/simple_api_3c
 install -d -m 750 -o phonesystem -g phonesystem /var/lib/simple-api-3cx
 install -m 755 "$SCRIPT_DIR/scripts/simple-api-3cx" /usr/local/bin/simple-api-3cx
 
-# 3CX v20 Update 9 uses .NET 10 for its local QueueAgent configuration API.
+# 3CX v20 Update 9 uses .NET 10 for its local configuration API.
 # Keep the SDK private to this application and build against the PBX assembly
-# installed on this server, so a one-command install supports selective queues.
+# installed on this server, so a one-command install supports configuration writes.
 DOTNET_DIR=/opt/simple-api-3cx/dotnet
 if [[ ! -x "$DOTNET_DIR/dotnet" ]] || ! compgen -G "$DOTNET_DIR/sdk/10.*" >/dev/null; then
   SDK_INSTALLER="$(mktemp)"
