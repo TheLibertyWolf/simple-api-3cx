@@ -43,7 +43,7 @@ chown phonesystem:phonesystem "$PGPASS_FILE"
 chmod 0600 "$PGPASS_FILE"
 
 # Use the local postgres peer identity for provisioning, never the API role.
-runuser -u postgres -- env PGHOST=/var/run/postgresql PGPORT="$DB_PORT" PGUSER=postgres PGPASSFILE=/dev/null \
+runuser -u postgres -- env -u PGPASSFILE PGHOST=/var/run/postgresql PGPORT="$DB_PORT" PGUSER=postgres \
   psql -X -q -v ON_ERROR_STOP=1 -v db_password="$password" -d "$DB_NAME" <<'SQL'
 DO $$
 BEGIN
