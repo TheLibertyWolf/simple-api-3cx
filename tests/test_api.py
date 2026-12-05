@@ -48,6 +48,14 @@ class SecurityTests(unittest.TestCase):
         conn.close()
         return status, payload
 
+    def test_health_checks_database(self):
+        with mock.patch.object(api, "query_json", return_value=1) as query:
+            status, payload = self.request("GET", "/simple-api-3cx/v1/health")
+        self.assertEqual((status, payload), (200, {
+            "service": "simple-api-3cx", "database": "ok", "status": "ok",
+        }))
+        query.assert_called_once_with("select 1")
+
     def test_read_key_cannot_change_status(self):
         status, payload = self.request(
             "POST", "/simple-api-3cx/v1/users/100/status",

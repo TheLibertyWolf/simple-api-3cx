@@ -86,6 +86,9 @@ def query_json(sql):
         capture_output=True, text=True, timeout=13, env=env,
     )
     if result.returncode:
+        detail = " ".join(result.stderr.split())
+        if detail:
+            print(f"simple-api-3cx: PostgreSQL query failed: {detail[:500]}", file=sys.stderr, flush=True)
         raise ApiError(502, "Lecture du PBX indisponible")
     raw = result.stdout.strip()
     return json.loads(raw) if raw else None
@@ -525,7 +528,8 @@ class Handler(BaseHTTPRequestHandler):
         config = load_config()
         base = "/simple-api-3cx/v1"
         if path == base+"/health" and self.command=="GET":
-            return self.respond(200,{"service":"simple-api-3cx","status":"ok"})
+            query_json("select 1")
+            return self.respond(200,{"service":"simple-api-3cx","database":"ok","status":"ok"})
         if path == base+"/help" and self.command=="GET":
             return self.respond(200,{
                 "auth":"Authorization: Bearer <key>; browser actions use a ticket or permanent link; /automation uses auth=<name>:<secret> and an allowed IP",

@@ -37,6 +37,8 @@ install -d -m 755 /opt/simple-api-3cx
 install -m 644 "$SCRIPT_DIR/simple_api_3cx.py" /opt/simple-api-3cx/simple_api_3cx.py
 install -d -m 750 -o phonesystem -g phonesystem /var/lib/simple-api-3cx
 install -m 755 "$SCRIPT_DIR/scripts/simple-api-3cx" /usr/local/bin/simple-api-3cx
+install -d -m 755 /usr/local/lib/simple-api-3cx
+install -m 750 "$SCRIPT_DIR/scripts/provision-postgres-role.sh" /usr/local/lib/simple-api-3cx/provision-postgres-role.sh
 
 # 3CX v20 Update 9 uses .NET 10 for its local configuration API.
 # Keep the SDK private to this application and build against the PBX assembly
@@ -98,6 +100,11 @@ User=phonesystem
 Group=phonesystem
 WorkingDirectory=/opt/simple-api-3cx
 Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PGHOST=127.0.0.1
+Environment=PGPORT=5432
+Environment=PGUSER=simple_api_3cx
+Environment=PGPASSFILE=/etc/simple-api-3cx/postgresql.pgpass
+ExecStartPre=+/usr/local/lib/simple-api-3cx/provision-postgres-role.sh
 ExecStart=/usr/bin/python3 /opt/simple-api-3cx/simple_api_3cx.py serve
 Restart=on-failure
 RestartSec=3

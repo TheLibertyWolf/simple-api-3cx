@@ -21,6 +21,7 @@ jobs:
         run: |
           python3 -m py_compile simple_api_3cx.py
           bash -n install.sh
+          bash -n scripts/provision-postgres-role.sh
           sh -n scripts/simple-api-3cx
       - name: Exécuter les tests
         run: python3 -m unittest discover -s tests -v
